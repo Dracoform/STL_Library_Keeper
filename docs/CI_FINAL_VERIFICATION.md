@@ -75,3 +75,42 @@ All corrected autonomously; each fix is evidence-based (CI run IDs cited in the 
 ## 8. Not done (per instructions)
 
 No merge into main or develop; no release tags; no public releases. The branch head is `52073b0` (with the empty dispatch-point commit), pushed to `origin`.
+
+---
+
+# Addendum: macOS signing remediation (Phase 7)
+
+The user's first macOS acceptance test (commit `52073b0`, run `50474574546`) failed with
+"damaged application" — the workflow's `CSC_IDENTITY_AUTO_DISCOVERY=false` made
+electron-builder skip macOS code signing entirely, leaving the Electron team's stale
+embedded signature in a bundle that had no `Contents/_CodeSignature/`.
+
+**Root cause + remediation details**: `docs/CROSS_PLATFORM_PROGRESS.md` (Phase 7).
+
+## Final verification (commit `a5277bcf2c8aa9b6b1d5ac737fc914a68cfbe544`)
+
+| Platform | Run ID | Result | Test counts (from TAP logs) |
+|---|---|---|---|
+| Linux x64 | `50496760441` | success | full suite, packaged startup smoke passed |
+| macOS ARM64 | `50497283769` | success | full suite + signature chain below |
+| Windows x64 | `50497286658` | success | full suite, renderer + packaged startup smokes passed |
+
+macOS signature chain (all `codesign --verify --deep --strict` clean):
+1. Pre-packaging bundle (`dist/mac-arm64/Bulk Downloader.app`) — `Identifier=com.mmfbulkdownloader.app`, `TeamIdentifier=not set` (ad-hoc).
+2. Application inside the **mounted final DMG** — verified, startup smoke passed; `spctl --assess` rejects the ad-hoc build as expected (documented, not gated).
+3. Application extracted from the **final ZIP** with `ditto -x -k` — verified, startup smoke passed.
+
+## macOS installation instructions (ad-hoc, unnotarized development build)
+
+1. Download `macos-dist` from the run page, open `SHA256SUMS.txt` and verify the DMG
+   hash (`shasum -a 256 "Bulk Downloader-2.1.0-beta.2-arm64.dmg"`).
+2. Mount the DMG and copy `Bulk Downloader.app` to /Applications.
+3. First launch: macOS will ask to confirm the app ("Apple cannot check it for malicious
+   software" / unidentified developer). Approve once via **System Settings → Privacy &
+   Security → "Open Anyway"**, or right-click the app → Open. Per-application approval —
+   do not disable Gatekeeper globally.
+4. What changed vs the failed test: the bundle signature is now internally consistent
+   (ad-hoc), so the "damaged" rejection is gone; what remains is the normal
+   unidentified-developer gate for unsigned, unnotarized apps.
+5. Ad-hoc signing is NOT equivalent to Developer ID signing + notarization; a paid
+   certificate remains required for a friction-free public release.

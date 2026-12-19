@@ -171,7 +171,7 @@ signature-vs-contents mismatch as a damaged bundle, which is exactly what the us
 `macPackager.js` logs "skipped macOS code signing reason=identity explicitly is set to
 null" — so the config-level ad-hoc switch could not be used in this version.)
 
-**Remediation (this phase's commit; see the git log at the end of this section):**
+**Remediation (final implementation commit `a5277bcf2c8aa9b6b1d5ac737fc914a68cfbe544`):**
 
 - `scripts/adhoc-sign-mac.js` (new): electron-builder `afterPack` hook that replaces the
   stale signature with a valid ad-hoc signature (`codesign --force --sign -`) in the
@@ -209,9 +209,28 @@ null" — so the config-level ad-hoc switch could not be used in this version.)
 
 ## Phase 7 CI verification results
 
-- Signature verification of the DMG copy, the ZIP copy and the pre-packaging bundle:
-  all `codesign --verify --deep --strict` clean (see run IDs below).
-- Packaged startup smokes: pre-packaging bundle, DMG copy and ZIP copy all reached the
-  main window with no uncaught exception/rejection/renderer error.
-- Full report: `docs/CI_FINAL_VERIFICATION.md` (three-platform run IDs, test counts,
-  artifacts, SHA-256 checksums).
+All three platform workflows green against the final implementation commit
+`a5277bcf2c8aa9b6b1d5ac737fc914a68cfbe544`:
+
+| Platform | Run ID | Result | Duration |
+|---|---|---|---|
+| Linux x64 | `50496760441` | success | 3m18s |
+| macOS (ARM64) | `50497283769` | success | 3m13s |
+| Windows x64 | `50497286658` | success | 6m22s |
+
+- macOS signature chain (run `50497283769`): pre-packaging bundle, the application
+  inside the mounted final DMG, and the application extracted from the final ZIP all
+  pass `codesign --verify --deep --strict`; embedded identity is
+  `Identifier=com.mmfbulkdownloader.app`, `TeamIdentifier=not set` (ad-hoc). Startup
+  smokes against the pre-packaging bundle, the DMG copy and the ZIP copy all reached
+  the main window with no uncaught exception/rejection/renderer error. `spctl --assess`
+  rejects the ad-hoc build as expected and is documented, not gated.
+- Distributed artifact checksums (from `SHA256SUMS.txt`, macOS run):
+  - `acc2fc1b765a40652391990fc881934fd5695dda1c2eb11995fb6e361d88c987  Bulk Downloader-2.1.0-beta.2-arm64.dmg`
+  - `c4fc5d70223f75903ce020524421d3693679d4e833f8e1026489bb5f1ce95c60  Bulk Downloader-2.1.0-beta.2-arm64-mac.zip`
+- Linux (run `50496760441`): AppImage `8c9be6af2da96ca2117be82417322f0f7a0e880d8ef0668d8aecde1a16d0876b`,
+  deb `bbc90f5439861d1744fbe6be158a49795f3f920e54ecee43d32fb408d1987cd1`, packaged
+  startup smoke passed.
+- Windows (run `50497286658`): Setup `28641AD79A4A9EB4463D30E330DA324324BE7AEEDDDCAC0CA07F7F40D8EA85FC`,
+  startup smokes passed.
+- Full three-platform report: `docs/CI_FINAL_VERIFICATION.md`.
