@@ -131,6 +131,15 @@ jobs:
             sudo chown root "$sandbox"
             sudo chmod 4755 "$sandbox"
           fi
+          # Chromium prefers the helper named by CHROME_DEVEL_SANDBOX; the
+          # runner exports a system helper of a different Chromium generation
+          # ("The setuid sandbox provides API version 1, but you need 0").
+          # Point it at the packaged, version-matched, root-repaired helper —
+          # the sandbox then initializes intact (no disabling).
+          if [[ -f "$sandbox" ]]; then
+            export CHROME_DEVEL_SANDBOX="$PWD/$sandbox"
+            echo "CHROME_DEVEL_SANDBOX=$CHROME_DEVEL_SANDBOX"
+          fi
           node _tools/run_packaged_worker_test.js "$electron" "$payload" "$fixture_dir"
 
       - name: Startup smoke of the packaged application under Xvfb (mandatory gate)
