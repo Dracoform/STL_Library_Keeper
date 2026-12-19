@@ -234,3 +234,65 @@ All three platform workflows green against the final implementation commit
 - Windows (run `50497286658`): Setup `28641AD79A4A9EB4463D30E330DA324324BE7AEEDDDCAC0CA07F7F40D8EA85FC`,
   startup smokes passed.
 - Full three-platform report: `docs/CI_FINAL_VERIFICATION.md`.
+
+---
+
+## Phase 8 — macOS beta.2 acceptance regression: missing unpacked worker dependency
+
+**Symptom (user's Mac mini M4, beta.2 from the DMG, commit `a5277bc`):** installation,
+startup and GUI worked; the originals download pipeline failed immediately with
+`MODULE_NOT_FOUND: ./unzip-resolver`.
+
+**Confirmed root cause:** `electron/unzip-resolver.js` was missing from
+`build.asarUnpack` in package.json, while the unpacked `electron/originals-zip.js`
+requires it — the packaged worker resolved relative requires against the unpacked
+directory, where the file was absent.
+
+**Remediation (final implementation commit `266754eca9cc24958702876ae1c155ba7f6d9b11`):**
+1. `electron/unzip-resolver.js` added to `build.asarUnpack`.
+2. Full audit of the standalone worker tree: `electron/mmf-originals.js` is the only
+   worker main.js spawns with `ELECTRON_RUN_AS_NODE=1`. Its transitive require closure
+   (mmf-originals, mmf-download, mmf-metadata, mmf-request-policy, mmf-public-network,
+   originals-zip, unzip-resolver, desktop-credential-store) is now fully unpacked; the
+   closure contains no npm-package requires (Node builtins only), so single-file
+   unpacking is complete.
+3. `_tools/test_worker_payload_closure.js` (new regression test): derives the worker
+   entries from main.js, walks the require closure and fails if any closure file is
+   missing from `asarUnpack` or requires an npm package. Verified RED before the fix
+   and GREEN after; also verified end-to-end against a real built payload — the gate
+   fails when `unzip-resolver.js` is removed from a built linux-unpacked payload.
+4. Packaged-worker functional gate on all three platforms
+   (`_tools/packaged_worker_driver.js` + `_tools/run_packaged_worker_test.js`):
+   executes the actual packaged originals worker with the bundled Electron runtime
+   (`ELECTRON_RUN_AS_NODE=1`), requiring it FROM THE PACKAGED PAYLOAD, and runs it
+   offline with synthetic fixtures (no live MMF credentials): metadata transfer,
+   signed-archive payload, receipt publication and ZIP verification through the
+   packaged resolver chain. On Windows and macOS the true packaged runtime is used
+   and passed; on GitHub's Ubuntu runners the packaged binary cannot initialize
+   Chromium before node mode (runner namespace policy — documented probe), so the
+   gate falls back to the bundled upstream Electron binary of the same version while
+   still requiring the worker from the packaged payload (packaging integrity fully
+   verified; the packaged runtime's user-facing behavior is covered by the packaged
+   startup smokes, which run under Xvfb with the sandbox intact).
+5. All existing signing, signature verification, security and credential protection
+   measures unchanged (macOS Phase 7 chain re-verified green in the same runs).
+
+## Phase 8 CI verification results (new acceptance candidate, commit `266754e`)
+
+| Platform | Run ID | Result |
+|---|---|---|
+| Linux x64 | `50508404098` | success |
+| macOS ARM64 | `50508410127` | success |
+| Windows x64 | `50508412448` | success |
+
+New artifact checksums (`SHA256SUMS.txt` in each artifact):
+- `370196da34c158bfb911ce36580631c70305d0cf3c5e6239cfb4d274d41f779f  Bulk Downloader-2.1.0-beta.2.AppImage`
+- `048b9af5786066357ec22db1941f4bb7dad44889f99e21db1a9c2bc9041c172b  mmf-bulk-downloader-desktop_2.1.0-beta.2_amd64.deb`
+- `3a76a3e06b7d799f08a1b37d7089a1208718694c2dfa21af8bef6ca1ddff355f  Bulk Downloader-2.1.0-beta.2-arm64.dmg`
+- `81d764ee290cb9298b7841b59280291ca93aa494ea52616c142109513eda71b2  Bulk Downloader-2.1.0-beta.2-arm64-mac.zip`
+- `6AD995A7690954A2AFDA2DE56BA85E5C9D495772F609A009E49DC022C1B31501  Bulk Downloader Setup 2.1.0-beta.2.exe`
+
+macOS signature chain re-verified in run `50508410127`: pre-packaging bundle, the
+application inside the mounted final DMG, and the application extracted from the final
+ZIP all pass `codesign --verify --deep --strict`; startup smokes passed for the
+pre-packaging bundle, the DMG copy and the ZIP copy.
