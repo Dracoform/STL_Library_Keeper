@@ -54,7 +54,7 @@ jobs:
         run: |
           set -e
           npm run icons:generate
-          npx electron-builder --mac dir
+          npx electron-builder --mac dir --publish never
 
       - name: Verify application signature (pre-packaging gate)
         # The signature must already be valid at this point: a broken
@@ -116,7 +116,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
           set -e
-          npx electron-builder --mac dmg zip
+          npx electron-builder --mac dmg zip --publish never
 
       - name: Verify and smoke the distributed DMG copy (mandatory gate)
         # Mount the FINAL distributed DMG and verify the application inside
