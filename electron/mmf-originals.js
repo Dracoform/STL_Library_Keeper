@@ -357,13 +357,15 @@ async function existingReceipt(receiptPath, objects, plan, identity) {
     for (const [index, item] of plan.entries()) {
         await assertDirectories([[object, anchor]]);
         const recorded = receipt.files[index];
+        // Metadata-declared sizes are advisory and must neither invalidate
+        // existing backups nor block receipt-based reuse; the recorded
+        // SHA-256 and the archive integrity are the reuse criteria.
         if (recorded?.file !== item.file || recorded.originalName !== item.originalName
-            || recorded.expectedBytes !== item.expectedBytes || !DIGEST.test(recorded.sha256 || "")) {
+            || !DIGEST.test(recorded.sha256 || "")) {
             throw failure("workspace-conflict");
         }
         const current = await hashFile(path.join(object, item.file), MAX_ASSET_BYTES);
         if (current.bytes !== recorded.bytes || current.sha256 !== recorded.sha256 ||
-            (item.expectedBytes !== null && current.bytes !== item.expectedBytes) ||
             (item.archive && recorded.zipVerified !== true)) throw failure("workspace-conflict");
     }
     return receipt;
@@ -427,7 +429,11 @@ async function backupModel({ modelId, scope, store, objects, anchors, transfer }
         purpose: "metadata", url: `https://www.myminifactory.com/api/v2/objects/${modelId}`, accept: "application/json"
     });
     const plan = planAssets(modelId, sourceMetadata, sources);
-    const declaration = digest(JSON.stringify([scope, plan.map(({ url, ...entry }) => entry)]));
+    // The declaration is the backup's identity: scope plus the actual asset
+    // names and locations. Metadata-declared sizes are advisory and must not
+    // be part of it — otherwise a size correction on the source platform
+    // would silently defeat receipt-based reuse of an existing backup.
+    const declaration = digest(JSON.stringify([scope, plan.map(({ url, expectedBytes, ...entry }) => entry)]));
     const receiptPath = path.join(store, `model-${modelId}-${declaration}.json`);
     await assertDirectories(anchors);
     if (await existingReceipt(receiptPath, objects, plan, { modelId, declaration })) return "reused";
@@ -446,7 +452,15 @@ async function backupModel({ modelId, scope, store, objects, anchors, transfer }
             asset: { expectedBytes: item.expectedBytes, maxBytes: budget } });
         await assertDirectories(generation);
         const verified = await hashFile(output, MAX_ASSET_BYTES, true);
-        if (item.expectedBytes !== null && item.expectedBytes !== verified.bytes) throw failure("invalid-original");
+        // Metadata sizes are advisory: the authoritative backup is what the
+        // source platform delivered, not what its database claimed. The
+        // actual size and SHA-256 are recorded in the receipt; a discrepancy
+        // is an informational diagnostic only and must never reject a
+        // delivered file in either direction.
+        if (item.expectedBytes !== null && item.expectedBytes !== verified.bytes) {
+            console.log(`[MMF] size-advisory: model ${modelId} ${item.file}: metadata declared `
+                + `${item.expectedBytes} B, delivered ${verified.bytes} B (informational; the delivered file is authoritative)`);
+        }
         const zipVerified = await verifyZipIfApplicable(output, archive);
         files.push({ ...item, ...verified, zipVerified });
     }

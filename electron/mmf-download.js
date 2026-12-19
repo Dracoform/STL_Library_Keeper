@@ -93,8 +93,11 @@ async function readBoundedBody(response, limit) {
     return Buffer.concat(chunks).toString("utf8");
 }
 
-function assetError(code) {
-    return Object.assign(new Error("Asset verification failed."), { code });
+function assetError(code, details) {
+    // Machine-readable reason plus the relevant byte counts — never
+    // credentials, cookies, tokens or download URLs.
+    const extra = details ? ` [${details}]` : "";
+    return Object.assign(new Error(`Asset verification failed. ${code}${extra}`), { code });
 }
 
 async function saveAsset(response, output, asset, signal) {
@@ -102,29 +105,47 @@ async function saveAsset(response, output, asset, signal) {
     try {
         let verification;
         if (asset) {
+            // Metadata-declared sizes are ADVISORY (archival principle: the
+            // authoritative backup is what the source platform delivered,
+            // not what its database claims). Only the server's own
+            // transport declaration drives genuine completeness checks, and
+            // only the independent storage budget caps the transfer.
             const header = response.headers["content-length"];
             const length = header === undefined ? null : Number(header);
             if (header !== undefined && (typeof header !== "string" || !/^\d+$/.test(header)
-                || !Number.isSafeInteger(length))) throw assetError("MMF_ASSET_LENGTH");
-            const expected = asset.expectedBytes ?? length;
-            if (expected !== null && (expected <= 0 || expected > asset.maxBytes
-                || (length !== null && length !== expected))) throw assetError("MMF_ASSET_LENGTH");
+                || !Number.isSafeInteger(length))) {
+                throw assetError("MMF_ASSET_LENGTH", `server-declared content-length is not a byte count: ${JSON.stringify(String(header)).slice(0, 40)}`);
+            }
+            if (length !== null && length > asset.maxBytes) {
+                throw assetError("MMF_ASSET_LENGTH", `server-declared ${length} B exceeds the ${asset.maxBytes} B storage budget`);
+            }
             if (/^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(response.headers["content-type"] || "")) {
-                throw assetError("MMF_ASSET_HTML");
+                throw assetError("MMF_ASSET_HTML", `content-type ${String(response.headers["content-type"]).slice(0, 60)}`);
             }
             let bytes = 0;
             let prefix = Buffer.alloc(0);
             verification = new Transform({
                 transform(chunk, _encoding, callback) {
                     bytes += chunk.length;
-                    if (bytes > (expected ?? asset.maxBytes)) return callback(assetError("MMF_ASSET_LENGTH"));
+                    // Independent resource limit only — no metadata ceiling.
+                    if (bytes > asset.maxBytes) {
+                        return callback(assetError("MMF_ASSET_LENGTH", `received ${bytes} B, storage budget ${asset.maxBytes} B`));
+                    }
                     if (prefix.length < 512) prefix = Buffer.concat([prefix, chunk.subarray(0, 512 - prefix.length)]);
                     callback(null, chunk);
                 },
                 flush(callback) {
-                    if (!bytes || (expected !== null && bytes !== expected)) return callback(assetError("MMF_ASSET_LENGTH"));
+                    // Genuine transport completeness: an empty body, or a
+                    // body shorter than the server-declared length, is a
+                    // truncated transfer. Metadata sizes are advisory.
+                    if (!bytes) {
+                        return callback(assetError("MMF_ASSET_LENGTH", `server-declared ${length ?? "unknown"} B, received 0 B`));
+                    }
+                    if (length !== null && !response.headers["content-encoding"] && bytes !== length) {
+                        return callback(assetError("MMF_ASSET_LENGTH", `server-declared ${length} B, received ${bytes} B (truncated transfer)`));
+                    }
                     if (/^\s*<(?:!doctype\s+html|html|head|body)\b/i.test(prefix.toString("utf8"))) {
-                        return callback(assetError("MMF_ASSET_HTML"));
+                        return callback(assetError("MMF_ASSET_HTML", "HTML response instead of the requested asset"));
                     }
                     callback();
                 }
@@ -413,4 +434,7 @@ if (require.main === module) {
     });
 }
 
-module.exports = { download, validateStlStructure, describeCookieInput };
+// saveAsset is exported for regression tests: the size-advisory policy is
+// exercised directly against the packaged payload by the packaged-worker
+// driver (truncated/HTML transport cases) without any network access.
+module.exports = { download, saveAsset, validateStlStructure, describeCookieInput };

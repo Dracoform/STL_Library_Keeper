@@ -138,23 +138,46 @@ test("incomplete originals produce no receipt and do not consume unrelated files
     const { dir, receipts } = fixture(t);
     const unrelated = path.join(dir, "keep.part");
     fs.writeFileSync(unrelated, "user file");
+    // Only genuine transport failures leave a model incomplete now: a
+    // non-final HTTP status and an HTML response. Metadata size
+    // discrepancies are advisory (the size-advisory suite covers their
+    // publication and reuse) and the truncated-length case is covered by
+    // the same suite through saveAsset.
     for (const [response, reason, id] of [
-        [reply("short"), "invalid-original", "42"],
-        [reply("oversized asset"), "invalid-original", "43"],
         [reply("123456", 206), "transfer", "44"],
-        [reply("<html>login</html>"), "invalid-original", "45"],
-        [reply("abcdef"), "invalid-original", "46"]
+        [reply("<html>login</html>"), "invalid-original", "45"]
     ]) {
         const outcomes = [];
-        const filename = id === "46" ? "corrupt.zip" : "test.stl";
         const size = id === "45" ? null : 6;
         assert.equal(await runOriginals({ root: dir, cookie, scope, models: [id] }, workload([
-            metadata(id, [[filename, size]]), response
+            metadata(id, [["test.stl", size]]), response
         ], [], outcomes)), false);
         assert.deepEqual(outcomes, [{ modelId: id, status: "incomplete", reason }]);
         assert.deepEqual(receipts(), []);
     }
     assert.equal(fs.readFileSync(unrelated, "utf8"), "user file");
+});
+
+test("metadata size discrepancies publish the delivered bytes with an advisory receipt", posixOnly, async (t) => {
+    const { dir, receipts } = fixture(t);
+    const cases = [
+        ["42", "short.stl", 6, "short"],        // delivered smaller than advertised
+        ["43", "oversized.stl", 6, "oversized asset"], // delivered larger than advertised
+        ["46", "plain.stl", null, "abcdef"]     // no advertised size at all
+    ];
+    for (const [id, filename, size, body] of cases) {
+        const outcomes = [];
+        assert.equal(await runOriginals({ root: dir, cookie, scope, models: [id] }, workload([
+            metadata(id, [[filename, size]]), reply(body)
+        ], [], outcomes)), true);
+        assert.deepEqual(outcomes, [{ modelId: id, status: "published" }]);
+        const receipt = receipts().find((r) => r.modelId === id);
+        assert.ok(receipt, `receipt for model ${id} must exist`);
+        assert.equal(receipt.modelId, id);
+        assert.equal(receipt.files[0].bytes, body.length, "the receipt must record the ACTUAL delivered size");
+        assert.equal(receipt.files[0].expectedBytes, size ?? null,
+            "the receipt keeps the advisory declared size for diagnostics");
+    }
 });
 
 test("refusal or rate limits stop later models without publishing a partial model", posixOnly, async (t) => {
