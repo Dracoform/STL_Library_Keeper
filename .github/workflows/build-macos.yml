@@ -42,16 +42,25 @@ jobs:
             node "$t" || { echo "FAIL: $t"; exit 1; }
           done
 
-      - name: Build macOS packages (unsigned)
+      - name: Build macOS application bundle (ad-hoc signed)
+        # Only the app bundle first: the ad-hoc signature produced by the
+        # afterPack hook (scripts/adhoc-sign-mac.js) is verified BEFORE the
+        # distributables are created.
         env:
+          # electron-builder's own macOS signing stays skipped (it has no
+          # identity to use); the afterPack hook performs the ad-hoc signing,
+          # and a skip must not undo it.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npm run dist:mac -- --publish never
+        run: |
+          set -e
+          npm run icons:generate
+          npx electron-builder --mac dir
 
-      - name: Startup smoke of the packaged application (mandatory gate)
-        # Launch the packaged .app binary directly (no Gatekeeper quarantine
-        # applies to files created inside the runner) and require the same
-        # startup smoke report the Windows and Linux packaged gates enforce:
-        # main window reached, no uncaught exception/rejection/renderer error.
+      - name: Verify application signature (pre-packaging gate)
+        # The signature must already be valid at this point: a broken
+        # signature here is the exact defect that made the distributed
+        # application appear "damaged" (stale Electron signature with no
+        # _CodeSignature/).
         run: |
           set -e
           app="$(find dist -maxdepth 3 -name '*.app' -type d | head -1 || true)"
@@ -60,6 +69,14 @@ jobs:
             ls dist || true
             exit 1
           fi
+          codesign --verify --deep --strict --verbose=4 "$app"
+          codesign -dv "$app" 2>&1 | sed 's/^/  /'
+          echo "Signature verified (pre-packaging): $app"
+
+      - name: Startup smoke of the packaged application (pre-packaging)
+        run: |
+          set -e
+          app="$(find dist -maxdepth 3 -name '*.app' -type d | head -1 || true)"
           exe="$app/Contents/MacOS/Bulk Downloader"
           if [[ ! -x "$exe" ]]; then
             echo "FAIL: packaged executable not found at $exe"
@@ -89,6 +106,121 @@ jobs:
             if (report.unhandledRejection) { console.error("FAIL: unhandled rejection during packaged startup:", report.unhandledRejection); process.exit(1); }
             if (report.rendererError) { console.error("FAIL: main window failed to load:", report.rendererError); process.exit(1); }
             console.log("Packaged macOS application startup smoke passed: main window reached, no uncaught exceptions.");
+          ' "$report"
+          kill "$app_pid" 2>/dev/null || true
+
+      - name: Build DMG and ZIP
+        # Repacks the bundle (the afterPack hook re-signs deterministically)
+        # and produces the distributables from the signed application.
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -e
+          npx electron-builder --mac dmg zip
+
+      - name: Verify and smoke the distributed DMG copy (mandatory gate)
+        # Mount the FINAL distributed DMG and verify the application inside
+        # it — testing only the unpackaged build directory is insufficient.
+        # spctl --assess is informational and expected to reject: ad-hoc
+        # builds are not Developer ID signed and not notarized.
+        run: |
+          set -e
+          dmg="$(ls dist/*.dmg | head -1)"
+          mount="$RUNNER_TEMP/dmg-mount"
+          rm -rf "$mount"
+          mkdir -p "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg" >/dev/null
+          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
+          app="$(find "$mount" -maxdepth 2 -name '*.app' -type d | head -1)"
+          if [[ -z "$app" ]]; then
+            echo "FAIL: no .app inside the distributed DMG"
+            ls "$mount" || true
+            exit 1
+          fi
+          codesign --verify --deep --strict --verbose=4 "$app"
+          echo "Distributed DMG application signature verified: $app"
+          if ! spctl --assess --type execute --verbose=4 "$app"; then
+            echo "NOTE: Gatekeeper assessment rejects an ad-hoc, unnotarized build — expected; documented for users."
+          fi
+          exe="$app/Contents/MacOS/Bulk Downloader"
+          if [[ ! -x "$exe" ]]; then
+            echo "FAIL: packaged executable not found at $exe"
+            ls "$app/Contents/MacOS" || true
+            exit 1
+          fi
+          report="$RUNNER_TEMP/dmg-smoke-report.json"
+          rm -f "$report"
+          MMF_MAIN_STARTUP_SMOKE=1 \
+            MMF_STARTUP_SMOKE_REPORT="$report" \
+            MMF_SMOKE_PROFILE="$RUNNER_TEMP/dmg-smoke-profile" \
+            "$exe" --disable-gpu &
+          app_pid=$!
+          for _ in $(seq 1 60); do
+            [[ -f "$report" ]] && break
+            sleep 1
+          done
+          kill "$app_pid" 2>/dev/null || true
+          if [[ ! -f "$report" ]]; then
+            echo "FAIL: the DMG copy produced no startup smoke report"
+            exit 1
+          fi
+          node -e '
+            const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            if (!report.ready) { console.error("FAIL: the DMG copy did not reach its main window:", JSON.stringify(report)); process.exit(1); }
+            if (report.uncaughtException) { console.error("FAIL: uncaught exception in the DMG copy:", report.uncaughtException); process.exit(1); }
+            if (report.unhandledRejection) { console.error("FAIL: unhandled rejection in the DMG copy:", report.unhandledRejection); process.exit(1); }
+            if (report.rendererError) { console.error("FAIL: DMG copy main window failed to load:", report.rendererError); process.exit(1); }
+            console.log("Distributed DMG copy startup smoke passed.");
+          ' "$report"
+          kill "$app_pid" 2>/dev/null || true
+
+      - name: Verify and smoke the distributed ZIP copy (mandatory gate)
+        # Extract the FINAL distributed ZIP with ditto (macOS-native, bundle-
+        # structure preserving) and verify the application inside it.
+        run: |
+          set -e
+          zip_file="$(ls dist/*.zip | head -1)"
+          extract="$RUNNER_TEMP/zip-extract"
+          rm -rf "$extract"
+          mkdir -p "$extract"
+          ditto -x -k "$zip_file" "$extract"
+          app="$(find "$extract" -maxdepth 2 -name '*.app' -type d | head -1)"
+          if [[ -z "$app" ]]; then
+            echo "FAIL: no .app inside the distributed ZIP"
+            ls "$extract" || true
+            exit 1
+          fi
+          codesign --verify --deep --strict --verbose=4 "$app"
+          echo "Distributed ZIP application signature verified: $app"
+          exe="$app/Contents/MacOS/Bulk Downloader"
+          if [[ ! -x "$exe" ]]; then
+            echo "FAIL: packaged executable not found at $exe"
+            ls "$app/Contents/MacOS" || true
+            exit 1
+          fi
+          report="$RUNNER_TEMP/zip-smoke-report.json"
+          rm -f "$report"
+          MMF_MAIN_STARTUP_SMOKE=1 \
+            MMF_STARTUP_SMOKE_REPORT="$report" \
+            MMF_SMOKE_PROFILE="$RUNNER_TEMP/zip-smoke-profile" \
+            "$exe" --disable-gpu &
+          app_pid=$!
+          for _ in $(seq 1 60); do
+            [[ -f "$report" ]] && break
+            sleep 1
+          done
+          kill "$app_pid" 2>/dev/null || true
+          if [[ ! -f "$report" ]]; then
+            echo "FAIL: the ZIP copy produced no startup smoke report"
+            exit 1
+          fi
+          node -e '
+            const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            if (!report.ready) { console.error("FAIL: the ZIP copy did not reach its main window:", JSON.stringify(report)); process.exit(1); }
+            if (report.uncaughtException) { console.error("FAIL: uncaught exception in the ZIP copy:", report.uncaughtException); process.exit(1); }
+            if (report.unhandledRejection) { console.error("FAIL: unhandled rejection in the ZIP copy:", report.unhandledRejection); process.exit(1); }
+            if (report.rendererError) { console.error("FAIL: ZIP copy main window failed to load:", report.rendererError); process.exit(1); }
+            console.log("Distributed ZIP copy startup smoke passed.");
           ' "$report"
           kill "$app_pid" 2>/dev/null || true
 

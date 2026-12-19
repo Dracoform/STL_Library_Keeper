@@ -20,6 +20,7 @@
     "appId": "com.mmfbulkdownloader.app",
     "productName": "Bulk Downloader",
     "asar": true,
+    "afterPack": "scripts/adhoc-sign-mac.js",
     "asarUnpack": [
       "*.sh",
       "mmf-metadata.jq",

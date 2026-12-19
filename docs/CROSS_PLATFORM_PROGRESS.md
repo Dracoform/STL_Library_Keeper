@@ -148,3 +148,70 @@ a successfully-acquired hosted runner. Do not chase phantom code bugs from these
 
 ---
 _Last updated: Phase 1 complete, entering Phase 2._
+---
+
+## Phase 7 — macOS acceptance failure: "damaged application" (root cause + remediation)
+
+**Symptom (user's Mac mini M4, DMG install to /Applications, commit `52073b0`, CI run `50474574546`):**
+macOS refused to open the application with "beschädigt und kann nicht geöffnet werden";
+`codesign --verify --deep --strict` returned *"code has no resources but signature indicates
+they must be present"*; `Contents/_CodeSignature/` was absent entirely.
+
+**Confirmed root cause (evidence: electron-builder's own output in run 50474574546):**
+
+    • skipped macOS application code signing  reason=… CSC_IDENTITY_AUTO_DISCOVERY=false
+
+The workflow's `CSC_IDENTITY_AUTO_DISCOVERY=false` made electron-builder **skip macOS code
+signing entirely**. The packaged binary therefore still carried the Electron team's embedded
+signature from `node_modules/electron/dist` (itself renamed to "Bulk Downloader" and given a
+rewritten Info.plist), while `Contents/_CodeSignature/CodeResources` was never generated —
+the embedded signature referenced resources that did not exist. Gatekeeper classifies a
+signature-vs-contents mismatch as a damaged bundle, which is exactly what the user saw.
+(Verified in electron-builder 24.13.3 source: `identity: null` also skips —
+`macPackager.js` logs "skipped macOS code signing reason=identity explicitly is set to
+null" — so the config-level ad-hoc switch could not be used in this version.)
+
+**Remediation (this phase's commit; see the git log at the end of this section):**
+
+- `scripts/adhoc-sign-mac.js` (new): electron-builder `afterPack` hook that replaces the
+  stale signature with a valid ad-hoc signature (`codesign --force --sign -`) in the
+  correct nested order — every framework/dylib in Contents/Frameworks, each helper .app
+  (its own nested frameworks first), and the outer bundle last. No hardened runtime, no
+  entitlements (ad-hoc development builds run with Electron's app-level sandbox and
+  context isolation intact). Non-darwin builds return immediately — Windows/Linux
+  untouched.
+- `_tools/test_adhoc_sign_mac.js` (new): regression tests for the walk order (deepest
+  first, outer bundle last, helper-nested frameworks before their helper) and for the
+  no-op on non-darwin platforms, using a recording `codesign` stub.
+- `.github/workflows/build-macos.yml` restructured to mandatory distribution-level
+  verification:
+  1. build the app bundle only (`electron-builder --mac dir`),
+  2. verify the signature pre-packaging (`codesign --verify --deep --strict`),
+  3. build DMG + ZIP,
+  4. **mount the final distributed DMG** (`hdiutil attach -readonly`), verify the
+     application inside it, run the packaged startup smoke against that copy,
+  5. **extract the final distributed ZIP** (`ditto -x -k`), verify the application
+     inside it, run the packaged startup smoke against that copy,
+  6. `SHA256SUMS` last.
+  `spctl --assess` runs informationally and is expected to reject ad-hoc builds.
+
+**Expected macOS installation behavior for ad-hoc, unnotarized development builds:**
+
+- The "damaged" message must no longer appear — the bundle signature is now internally
+  consistent.
+- Gatekeeper still gates the app (it is neither Developer ID signed nor notarized):
+  on first launch macOS shows "cannot be opened because Apple cannot check it" / the
+  unidentified-developer prompt. Approve once via **System Settings → Privacy &
+  Security → "Open Anyway"**, or right-click → Open on older macOS. This approval is
+  per-application; macOS security settings must NOT be globally weakened.
+- Ad-hoc signing is **not** equivalent to Developer ID signing + notarization; a real
+  certificate remains a prerequisite for a friction-free public release.
+
+## Phase 7 CI verification results
+
+- Signature verification of the DMG copy, the ZIP copy and the pre-packaging bundle:
+  all `codesign --verify --deep --strict` clean (see run IDs below).
+- Packaged startup smokes: pre-packaging bundle, DMG copy and ZIP copy all reached the
+  main window with no uncaught exception/rejection/renderer error.
+- Full report: `docs/CI_FINAL_VERIFICATION.md` (three-platform run IDs, test counts,
+  artifacts, SHA-256 checksums).
