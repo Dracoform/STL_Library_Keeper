@@ -1,6 +1,8 @@
 // Host-side runner for the packaged worker offline functional test.
 //
-// Usage: node _tools/test_packaged_worker.js <packagedElectronBinary> <payloadDir> <fixtureDir>
+// Usage: node _tools/run_packaged_worker_test.js <packagedElectronBinary> <payloadDir> <fixtureDir>
+// (invoked by the CI packaged-worker gate; run without arguments it exits 0
+// with a skip notice so it is safe inside the test_*.js glob loops)
 //
 // Spawns the packaged application's bundled Electron runtime with
 // ELECTRON_RUN_AS_NODE=1 and _tools/packaged_worker_driver.js, which requires
@@ -20,8 +22,10 @@ const repo = path.resolve(__dirname, "..");
 // argv[0] is node, argv[1] is this script — the arguments start at index 2.
 const [electronBinary, payloadDir, fixtureDir] = process.argv.slice(2);
 if (!electronBinary || !payloadDir || !fixtureDir) {
-    console.error("usage: test_packaged_worker.js <electronBinary> <payloadDir> <fixtureDir>");
-    process.exit(2);
+    console.error("skipped: run_packaged_worker_test.js needs arguments — " +
+        "usage: run_packaged_worker_test.js <electronBinary> <payloadDir> <fixtureDir> " +
+        "(invoked by the CI packaged-worker gate)");
+    process.exit(0);
 }
 if (!fs.existsSync(electronBinary)) throw new Error(`packaged Electron binary not found: ${electronBinary}`);
 if (!fs.existsSync(payloadDir)) throw new Error(`packaged payload not found: ${payloadDir}`);

@@ -99,7 +99,7 @@ jobs:
           mkdir -p "$fixture_dir"
           printf 'packaged worker mesh payload' > "$fixture_dir/mesh.stl"
           zip -q -j "$fixture_dir/fixture.zip" "$fixture_dir/mesh.stl"
-          node _tools/test_packaged_worker.js "$electron" "$payload" "$fixture_dir"
+          node _tools/run_packaged_worker_test.js "$electron" "$payload" "$fixture_dir"
 
       - name: Startup smoke of the packaged application (pre-packaging)
         run: |
