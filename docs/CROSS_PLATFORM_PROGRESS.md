@@ -296,3 +296,78 @@ macOS signature chain re-verified in run `50508410127`: pre-packaging bundle, th
 application inside the mounted final DMG, and the application extracted from the final
 ZIP all pass `codesign --verify --deep --strict`; startup smokes passed for the
 pre-packaging bundle, the DMG copy and the ZIP copy.
+
+---
+
+## Phase 9 — STL Library Keeper rebranding, CI modernization and advisory size policy
+
+**Repository**: renamed to `Dracoform/STL_Library_Keeper` (local remote updated; fetch
+HTTPS, push SSH). Product identity: **STL Library Keeper** (SLK) —
+*Your collection. Your files. Your backup.* Acceptance candidate **2.1.0-beta.3**.
+
+**Advisory-only metadata size policy (root cause of the beta.2 acceptance failure):
+the previous remediation was incomplete in original scope.** The Windows-era change
+(155b886 on develop) made only the bash pipeline's STL-structure check advisory; the
+packaged worker's download (`saveAsset`), post-download check and receipt-reuse path
+still enforced metadata sizes, and `expectedBytes` was baked into the receipt
+declaration digest, silently defeating reuse whenever the platform corrected a size.
+Remediation (commit `71b55a3`):
+- `saveAsset`: metadata sizes no longer gate or limit transfers. Genuine transport
+  completeness retained (empty body; body shorter than the **server's own** declared
+  content-length — skipped for compressed bodies), HTML-response detection retained,
+  the independent storage budget is the only byte ceiling.
+- `runOriginals`: the metadata-equality rejection is an informational size-advisory
+  diagnostic; receipts record the actual delivered size and SHA-256; reuse criteria
+  are SHA-256 + archive integrity; advisory sizes are excluded from the declaration
+  digest.
+- Diagnostics: `Asset verification failed. MMF_ASSET_LENGTH [server-declared 100 B,
+  received 50 B (truncated transfer)]` — machine-readable codes and byte counts, no
+  credentials/cookies/tokens/URLs.
+- Regression coverage: `_tools/test_size_advisory.js` (11 tests), updated
+  `_tools/test_mmf_originals.js`, and the packaged-worker driver now exercises the
+  size-advisory matrix, reuse-after-size-correction and truncated/empty/HTML
+  transport cases **against the packaged payload on all three platforms**.
+- No STL geometry validation, mesh repair, printability checks or content
+  modification introduced.
+
+**Rebranding** (commit `f91a40f`): product name, window/GUI titles, tagline,
+prerelease titles, installer and artifact names follow the product; the Electron
+appId, npm package name (Linux executable/deb identity), installer identity, data
+directory (`MyMiniFactoryBulkDownloader` — settings, credentials, download history,
+receipts; no migration needed because storage never followed the product name),
+Keychain/Windows credential protection, workspace formats and Git history are
+preserved. `_tools/test_rebranding_identity.js` locks all of this. Historical
+artifact names in docs are kept as records.
+
+**CI modernization** (commit `7e87de1`): `actions/checkout` v7.0.1,
+`actions/setup-node` v7.2.0, `actions/upload-artifact` v7.0.2 — pinned to immutable
+full commit SHAs with version comments; GitHub Actions Node.js 20 deprecation
+warnings eliminated (verified in the logs: no Actions-runtime warnings remain; the
+remaining npm/electron dependency warnings are unrelated to Actions). The build
+runtime stays Node.js 22.
+
+## Phase 9 CI verification (commit `7e87de1da019`)
+
+| Platform | Run ID | Result |
+|---|---|---|
+| Linux x64 | `50514121095` | success |
+| macOS ARM64 | `50514154435` | success |
+| Windows x64 | `50514156630` | success |
+
+All Phase 7/8 gates preserved and green: macOS signature chain (pre-packaging,
+mounted final DMG, extracted final ZIP — `codesign --verify --deep --strict`),
+packaged startup smokes on all three platforms, packaged-worker offline functional
+gate (now including the size-advisory matrix) on all three platforms.
+
+**2.1.0-beta.3 artifacts + SHA-256** (from each run's `SHA256SUMS.txt`):
+- `4a09af2923930af3063efa185f8fa09716b588eb4b48f3dbdbacad4df6752911  STL Library Keeper-2.1.0-beta.3.AppImage`
+- `e10a01f7e41e2711c76a364352483ca785d4a0e6a4b941bd6aed68ffa588178e  mmf-bulk-downloader-desktop_2.1.0-beta.3_amd64.deb`
+- `8835d82ba03971b019b03a6febbb3a35530304adea7f81ce4c76f43c34b44b30  STL Library Keeper-2.1.0-beta.3-arm64.dmg`
+- `45ecf71c2db27d0067043fafe510d977672c4de1c9233bef487375d703a6f4ef  STL Library Keeper-2.1.0-beta.3-arm64-mac.zip`
+- `0B4ACE47EA5BB659F15BEED7F94DA7183BD0C4DABF1AD0B1DD547316268F343D  STL Library Keeper Setup 2.1.0-beta.3.exe`
+
+Remaining limitations: unchanged from Phases 7/8 (macOS runner denies cross-session
+killpg — product degrades gracefully; Linux runner namespace policy means the
+packaged-worker gate uses the same-version upstream runtime on Linux, documented in
+the gate output; Windows test_folder_grants keeps its documented win32 skips).
+No merge into main/develop, no tags, no public release.
