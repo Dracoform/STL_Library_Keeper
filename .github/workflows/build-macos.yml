@@ -83,7 +83,7 @@ jobs:
         run: |
           set -e
           app="$(find dist -maxdepth 3 -name '*.app' -type d | head -1)"
-          electron="$app/Contents/MacOS/Bulk Downloader"
+          electron="$app/Contents/MacOS/$(basename "$app" .app)"
           payload="$app/Contents/Resources/app.asar.unpacked"
           if [[ ! -x "$electron" ]]; then
             echo "FAIL: packaged runtime not found at $electron"
@@ -105,7 +105,7 @@ jobs:
         run: |
           set -e
           app="$(find dist -maxdepth 3 -name '*.app' -type d | head -1 || true)"
-          exe="$app/Contents/MacOS/Bulk Downloader"
+          exe="$app/Contents/MacOS/$(basename "$app" .app)"
           if [[ ! -x "$exe" ]]; then
             echo "FAIL: packaged executable not found at $exe"
             ls "$app/Contents/MacOS" || true
@@ -170,7 +170,7 @@ jobs:
           if ! spctl --assess --type execute --verbose=4 "$app"; then
             echo "NOTE: Gatekeeper assessment rejects an ad-hoc, unnotarized build — expected; documented for users."
           fi
-          exe="$app/Contents/MacOS/Bulk Downloader"
+          exe="$app/Contents/MacOS/$(basename "$app" .app)"
           if [[ ! -x "$exe" ]]; then
             echo "FAIL: packaged executable not found at $exe"
             ls "$app/Contents/MacOS" || true
@@ -220,7 +220,7 @@ jobs:
           fi
           codesign --verify --deep --strict --verbose=4 "$app"
           echo "Distributed ZIP application signature verified: $app"
-          exe="$app/Contents/MacOS/Bulk Downloader"
+          exe="$app/Contents/MacOS/$(basename "$app" .app)"
           if [[ ! -x "$exe" ]]; then
             echo "FAIL: packaged executable not found at $exe"
             ls "$app/Contents/MacOS" || true
@@ -255,7 +255,7 @@ jobs:
       - name: Generate SHA-256 checksums
         # Same artifact contract as the Linux and Windows release gates: one
         # SHA256SUMS.txt next to the installers. Glob into an array — the
-        # artifact names contain spaces ("Bulk Downloader-<version>-arm64").
+        # artifact names contain spaces ("STL Library Keeper-<version>-arm64").
         run: |
           set -e
           shopt -s nullglob

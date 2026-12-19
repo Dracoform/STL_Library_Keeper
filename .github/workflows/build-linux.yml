@@ -201,7 +201,7 @@ jobs:
         run: |
           set -e
           # Glob into an array: the artifact names contain spaces
-          # ("Bulk Downloader-<version>-x86_64.AppImage") and word-splitting
+          # ("STL Library Keeper-<version>-x86_64.AppImage") and word-splitting
           # an unquoted list produced "sha256sum: dist/Bulk: No such file".
           shopt -s nullglob
           files=(dist/*.AppImage dist/*.deb)
@@ -237,7 +237,7 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" \
-            --title "Bulk Downloader ${TAG} (Linux development prerelease)" \
+            --title "STL Library Keeper ${TAG} (Linux development prerelease)" \
             --notes-file "$NOTES" \
             --prerelease \
             dist/*.AppImage dist/*.deb dist/SHA256SUMS.txt

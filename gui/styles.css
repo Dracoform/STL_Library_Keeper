@@ -1396,6 +1396,13 @@ details.panel[open] > summary {
     opacity: 1;
 }
 
+/* Product tagline under the app title. */
+.tagline {
+    margin: 2px 0 0;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
 /* Which build is running, next to the title. Muted: useful when you go
    looking for it, not competing with the app name. */
 .app-version {

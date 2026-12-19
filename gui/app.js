@@ -3670,7 +3670,7 @@ async function loadRuntimeInfo() {
         // the fix in it.
         if (elements.appVersion && runtime.appVersion) {
             elements.appVersion.textContent = `v${runtime.appVersion}`;
-            elements.appVersion.title = `Bulk Downloader ${runtime.appVersion}`;
+            elements.appVersion.title = `STL Library Keeper ${runtime.appVersion}`;
         }
         elements.runtimePath.textContent = `Execution root: ${runtime.scriptRoot} (${runtimePlatform}) | download folder: ${runtime.downloadsPath}`;
 

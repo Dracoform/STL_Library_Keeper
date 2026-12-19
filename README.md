@@ -1,11 +1,13 @@
-# STL Bulk Downloader
+# STL Library Keeper
+
+**STL Library Keeper** — Your collection. Your files. Your backup.
 
 Built using deliriyum's MyMiniFactory Model Downloader  
 https://gist.github.com/deliriyum/d353b9528e970e242b1915bb51da2a61
 
 This app downloads files you own from MyMiniFactory. It is not a scraper — it uses authenticated API calls and only accesses models in your library or creations.
 
-**Download:** https://github.com/Dracoform/STL_Bulk_Downloader/releases (v2.1.0-beta.2)
+**Download:** https://github.com/Dracoform/STL_Library_Keeper/releases (v2.1.0-beta.3)
 
 ## Release scope
 

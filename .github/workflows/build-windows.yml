@@ -106,7 +106,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          electron="dist/win-unpacked/Bulk Downloader.exe"
+          electron="$(find dist/win-unpacked -maxdepth 1 -name "*.exe" -type f | head -1)"
           payload="dist/win-unpacked/resources/app.asar.unpacked"
           if [[ ! -x "$electron" ]]; then
             echo "FAIL: packaged runtime not found at $electron"
@@ -128,7 +128,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          exe="dist/win-unpacked/Bulk Downloader.exe"
+          exe="$(find dist/win-unpacked -maxdepth 1 -name "*.exe" -type f | head -1)"
           if [[ ! -f "$exe" ]]; then
             echo "FAIL: packaged executable not found at $exe"
             ls dist/win-unpacked || ls dist
@@ -196,7 +196,7 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" \
-            --title "Bulk Downloader ${TAG} (Windows development prerelease)" \
+            --title "STL Library Keeper ${TAG} (Windows development prerelease)" \
             --notes-file "$NOTES" \
             --prerelease \
             dist/*.exe dist/SHA256SUMS.txt

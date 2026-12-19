@@ -2397,7 +2397,7 @@ function createMainWindow() {
         minWidth: 1080,
         minHeight: 760,
         show: false,
-        title: "Bulk Downloader",
+        title: "STL Library Keeper",
         icon: getIconPath(),
         webPreferences: {
             preload: path.join(__dirname, "preload.js"),
