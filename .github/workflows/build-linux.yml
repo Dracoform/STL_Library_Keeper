@@ -80,6 +80,33 @@ jobs:
           bash _tools/test_preserve_declared_zips.sh
           bash _tools/test_description_formatting.sh
 
+      - name: Packaged worker offline functional test (mandatory gate)
+        # Executes the ACTUAL packaged originals worker with the bundled
+        # Electron runtime (ELECTRON_RUN_AS_NODE=1): it requires the worker
+        # from the unpacked application payload (a missing unpacked
+        # dependency fails with MODULE_NOT_FOUND — the defect that broke the
+        # macOS acceptance run) and exercises it offline with synthetic
+        # fixtures, including ZIP verification. No live MMF credentials.
+        run: |
+          set -e
+          electron="$(find dist/linux-unpacked -maxdepth 1 -type f -executable ! -name '*.so*' | head -1)"
+          payload="dist/linux-unpacked/resources/app.asar.unpacked"
+          if [[ -z "$electron" || ! -x "$electron" ]]; then
+            echo "FAIL: packaged runtime not found in dist/linux-unpacked"
+            ls dist/linux-unpacked || true
+            exit 1
+          fi
+          if [[ ! -d "$payload" ]]; then
+            echo "FAIL: unpacked payload not found at $payload"
+            exit 1
+          fi
+          fixture_dir="$RUNNER_TEMP/packaged-worker-fixtures"
+          rm -rf "$fixture_dir"
+          mkdir -p "$fixture_dir"
+          printf 'packaged worker mesh payload' > "$fixture_dir/mesh.stl"
+          zip -q -j "$fixture_dir/fixture.zip" "$fixture_dir/mesh.stl"
+          node _tools/test_packaged_worker.js "$electron" "$payload" "$fixture_dir"
+
       - name: Real Electron preload + IPC runtime smokes under Xvfb (mandatory gate)
         # Dedicated sandboxed-preload and cold-start smokes that the test_*.js
         # glob does not cover. These validate the production preload in a real

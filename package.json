@@ -25,6 +25,7 @@
       "*.sh",
       "mmf-metadata.jq",
       "electron/mmf-download.js",
+      "electron/unzip-resolver.js",
       "electron/mmf-originals.js",
       "electron/desktop-credential-store.js",
       "electron/originals-zip.js",

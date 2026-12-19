@@ -1,0 +1,96 @@
+// Host-side runner for the packaged worker offline functional test.
+//
+// Usage: node _tools/test_packaged_worker.js <packagedElectronBinary> <payloadDir> <fixtureDir>
+//
+// Spawns the packaged application's bundled Electron runtime with
+// ELECTRON_RUN_AS_NODE=1 and _tools/packaged_worker_driver.js, which requires
+// the originals worker FROM THE PACKAGED PAYLOAD and exercises it offline
+// (synthetic fixtures, ZIP verification — no live MMF credentials).
+//
+// Exits non-zero if the driver fails, if any unpacked worker dependency is
+// missing from the payload, or if the packaged payload does not contain the
+// audited worker files.
+
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const repo = path.resolve(__dirname, "..");
+// argv[0] is node, argv[1] is this script — the arguments start at index 2.
+const [electronBinary, payloadDir, fixtureDir] = process.argv.slice(2);
+if (!electronBinary || !payloadDir || !fixtureDir) {
+    console.error("usage: test_packaged_worker.js <electronBinary> <payloadDir> <fixtureDir>");
+    process.exit(2);
+}
+if (!fs.existsSync(electronBinary)) throw new Error(`packaged Electron binary not found: ${electronBinary}`);
+if (!fs.existsSync(payloadDir)) throw new Error(`packaged payload not found: ${payloadDir}`);
+const fixtureZip = path.join(fixtureDir, "fixture.zip");
+if (!fs.existsSync(fixtureZip)) throw new Error(`synthetic ZIP fixture not found: ${fixtureZip}`);
+
+// The audited worker dependency that broke the macOS acceptance test must be
+// physically present in the unpacked payload before the runtime is spawned.
+const auditedDeps = [
+    "electron/originals-zip.js",
+    "electron/mmf-originals.js",
+    "electron/unzip-resolver.js",
+    "electron/mmf-download.js",
+    "electron/mmf-request-policy.js",
+    "electron/desktop-credential-store.js",
+    "electron/mmf-metadata.js",
+    "electron/mmf-public-network.js"
+];
+for (const dep of auditedDeps) {
+    const p = path.join(payloadDir, dep);
+    if (!fs.existsSync(p)) {
+        console.error(`FAIL: ${dep} is missing from the unpacked application payload (${payloadDir}) — ` +
+            "the packaged worker would fail with MODULE_NOT_FOUND");
+        process.exit(1);
+    }
+}
+
+// Resolve an unzip executable for the worker, mirroring production: main.js
+// passes MMF_UNZIP_PATH through the workflow environment. On Windows the
+// vendored tools/unzip.exe inside the payload is used (left unset so the
+// packaged resolver resolves it from scriptRoot).
+function findUnzip() {
+    if (process.platform === "win32") {
+        const vendored = path.join(payloadDir, "tools", "unzip.exe");
+        return fs.existsSync(vendored) ? vendored : null;
+    }
+    const r = execFileSync("bash", ["-c", "command -v unzip"], { encoding: "utf8" }).trim();
+    return r || null;
+}
+const unzip = findUnzip();
+if (process.platform !== "win32" && !unzip) {
+    console.error("FAIL: no unzip executable available for the packaged worker verification");
+    process.exit(1);
+}
+
+const env = {
+    ...process.env,
+    ELECTRON_RUN_AS_NODE: "1",
+    MMF_PACKAGED_PAYLOAD: payloadDir,
+    MMF_WORKER_FIXTURE: fixtureZip
+};
+if (unzip) env.MMF_UNZIP_PATH = unzip;
+
+const driver = path.join(repo, "_tools", "packaged_worker_driver.js");
+const result = require("node:child_process").spawnSync(electronBinary, [driver], {
+    encoding: "utf8",
+    timeout: 180000,
+    env
+});
+console.log((result.stdout || "").trim());
+if (result.stderr && result.stderr.trim()) console.error(result.stderr.trim());
+if (result.error) {
+    console.error(`FAIL: could not spawn the packaged runtime: ${result.error.message}`);
+    process.exit(1);
+}
+if (result.status !== 0) {
+    console.error(`FAIL: packaged worker driver exited with ${result.status === null ? "signal " + result.signal : "code " + result.status}`);
+    process.exit(1);
+}
+assert.ok(/OK: receipt published, ZIP verified through the packaged payload/.test(result.stdout || ""),
+    "driver must report the offline publish + packaged ZIP verification");
+console.log("passed: packaged worker executed under the bundled Electron runtime; dependencies resolved from the unpacked payload; ZIP verified.");
