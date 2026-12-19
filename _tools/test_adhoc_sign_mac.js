@@ -81,7 +81,10 @@ test("nested helper frameworks are signed before their helper app", () => {
     }
 });
 
-test("the hook ad-hoc-signs every target in order on darwin and nothing on other platforms", async (t) => {
+test("the hook ad-hoc-signs every target in order on darwin and nothing on other platforms", {
+    skip: process.platform === "win32"
+        && "the recording codesign stub is a POSIX shell script; the win32 no-op is exercised by the real Windows packaging build, which would fail if the hook invoked codesign there"
+}, async (t) => {
     const dir = scratch(t, "hook");
     const stubDir = path.join(dir, "bin");
     fs.mkdirSync(stubDir);
