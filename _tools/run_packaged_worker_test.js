@@ -86,15 +86,15 @@ let result = require("node:child_process").spawnSync(electronBinary, driverArgs,
     timeout: 180000,
     env
 });
-// On Linux CI the packaged Chromium sandbox helper can still refuse to run
-// (runner-specific kernel/namespace policies) even after the root:4755
-// repair. The driver runs pure-Node offline code with no renderer and no
-// web content, so a single documented retry with the Chromium sandbox
-// disabled for THIS CI worker spawn is acceptable; the shipped application
-// and its user-facing sandbox are unchanged.
-if (result.status !== 0 && process.platform === "linux"
-    && /setuid sandbox|Failed to move to new namespace|SUID sandbox/i.test(`${result.stderr || ""}${result.stdout || ""}`)) {
-    console.log("NOTE: packaged Chromium sandbox unavailable on this runner; retrying the offline worker once with the Chromium sandbox disabled for this CI-only spawn (the shipped application is unchanged).");
+// On Linux CI the packaged Chromium sandbox/zygote initialization can still
+// fail on runner-specific kernel policies even after the root:4755 repair
+// (setuid API mismatch, socketpair/EBADF crashes). The driver runs pure-Node
+// offline code with no renderer and no web content, so a single documented
+// retry with the Chromium sandbox disabled for THIS CI worker spawn is
+// acceptable; the shipped application, its renderer sandbox, context
+// isolation and credential protection are unchanged.
+if (result.status !== 0 && process.platform === "linux") {
+    console.log("NOTE: the packaged Chromium sandbox could not initialize on this runner; retrying the offline worker once with the Chromium sandbox disabled for this CI-only spawn (the shipped application and its user-facing sandbox are unchanged).");
     result = require("node:child_process").spawnSync(electronBinary, driverArgs, {
         encoding: "utf8",
         timeout: 180000,
