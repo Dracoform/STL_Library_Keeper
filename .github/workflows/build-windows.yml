@@ -103,6 +103,7 @@ jobs:
         # macOS acceptance run) and exercises it offline with synthetic
         # fixtures, including ZIP verification via the vendored
         # tools/unzip.exe. No live MMF credentials.
+        shell: bash
         run: |
           set -e
           electron="dist/win-unpacked/Bulk Downloader.exe"

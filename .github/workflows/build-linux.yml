@@ -80,6 +80,23 @@ jobs:
           bash _tools/test_preserve_declared_zips.sh
           bash _tools/test_description_formatting.sh
 
+      - name: Real Electron preload + IPC runtime smokes under Xvfb (mandatory gate)
+        # Dedicated sandboxed-preload and cold-start smokes that the test_*.js
+        # glob does not cover. These validate the production preload in a real
+        # sandboxed renderer, not just module-level logic. The smokes are
+        # Electron-entry scripts (they require("electron") for app/ipcMain),
+        # so they must be launched WITH the Electron binary — plain node gets
+        # a string export and crashes with "app is undefined".
+        run: |
+          set -e
+          xvfb-run --auto-servernum node node_modules/electron/cli.js _tools/smoke_electron_runtime.js
+          xvfb-run --auto-servernum node node_modules/electron/cli.js _tools/smoke_preload_runtime.js
+
+      - name: Build Linux packages (AppImage + deb, unsigned)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run dist:linux -- --publish never
+
       - name: Packaged worker offline functional test (mandatory gate)
         # Executes the ACTUAL packaged originals worker with the bundled
         # Electron runtime (ELECTRON_RUN_AS_NODE=1): it requires the worker
@@ -106,23 +123,6 @@ jobs:
           printf 'packaged worker mesh payload' > "$fixture_dir/mesh.stl"
           zip -q -j "$fixture_dir/fixture.zip" "$fixture_dir/mesh.stl"
           node _tools/run_packaged_worker_test.js "$electron" "$payload" "$fixture_dir"
-
-      - name: Real Electron preload + IPC runtime smokes under Xvfb (mandatory gate)
-        # Dedicated sandboxed-preload and cold-start smokes that the test_*.js
-        # glob does not cover. These validate the production preload in a real
-        # sandboxed renderer, not just module-level logic. The smokes are
-        # Electron-entry scripts (they require("electron") for app/ipcMain),
-        # so they must be launched WITH the Electron binary — plain node gets
-        # a string export and crashes with "app is undefined".
-        run: |
-          set -e
-          xvfb-run --auto-servernum node node_modules/electron/cli.js _tools/smoke_electron_runtime.js
-          xvfb-run --auto-servernum node node_modules/electron/cli.js _tools/smoke_preload_runtime.js
-
-      - name: Build Linux packages (AppImage + deb, unsigned)
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npm run dist:linux -- --publish never
 
       - name: Startup smoke of the packaged application under Xvfb (mandatory gate)
         # The packaged AppImage is extracted with --appimage-extract (no FUSE
